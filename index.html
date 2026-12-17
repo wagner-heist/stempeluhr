@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stempeluhr Hausmeister</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e1116">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Stempeluhr">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0e1116,#f2f4f7);--mut:light-dark(#5b6470,#9aa3ae);--line:light-dark(#e3e6ea,#262b33);--card:light-dark(#f4f6f8,#171b22);--go:#00a05a;--stop:#e6261f;--blue:#0a5cff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+header{background:#0e1116;color:#fff;padding:18px 16px 22px}
+header div{max-width:640px;margin:0 auto}
+h1{font-weight:800;font-size:30px;line-height:1.05;margin:0}
+#clock{font-size:52px;font-weight:800;line-height:1.05;margin-top:10px;font-variant-numeric:tabular-nums}
+#date{color:#9aa3ae}
+h2{font-size:20px;font-weight:800;margin:28px 0 10px}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input,select,button{font:inherit;font-size:16px}
+input,select{width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.big{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:16px}
+.big button{min-height:120px;border:0;border-radius:16px;color:#fff;font-size:22px;font-weight:800;cursor:pointer}
+.big button:active{transform:scale(.97)}
+#in{background:var(--go)}#out{background:var(--stop)}
+.big button:disabled{opacity:.4}
+#msg{min-height:28px;margin-top:12px;font-weight:600}
+.btn{min-height:44px;padding:8px 16px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#who{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:6px 12px;border-radius:999px;font-weight:600;background:var(--card)}
+.chip b{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+li .t{font-variant-numeric:tabular-nums;font-weight:600;width:5.5em;flex:none}
+li .n{flex:1}
+li .s{font-weight:600}
+.in{color:var(--go)}.out{color:var(--stop)}
+li button{border:0;background:none;color:var(--mut);font-size:14px;min-height:44px;padding:0 6px;cursor:pointer}
+.day{font-weight:800;margin-top:14px;color:var(--mut)}
+.note{color:var(--mut);font-size:14px}
+#banner{display:none;background:var(--card);color:var(--ink);padding:10px 12px;border-radius:10px;margin-top:14px;font-weight:600}
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
+#dlg div{background:var(--bg);padding:20px;border-radius:14px;max-width:360px}
+textarea{width:100%;height:120px;font:13px monospace;margin-top:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.big button:active{transform:none}}
+</style>
+</head>
+<body>
+<header><div><h1>Stempeluhr</h1><div id="clock">--:--</div><div id="date"></div></div></header>
+<main>
+<label for="name">Dein Name</label>
+<input id="name" list="names" autocomplete="off" placeholder="z. B. Sven">
+<datalist id="names"></datalist>
+<div class="big">
+<button id="in" type="button">Anwesend</button>
+<button id="out" type="button">Abwesend</button>
+</div>
+<div id="msg" role="status"></div>
+<div id="banner"></div>
+
+<h2>Gerade anwesend</h2>
+<div id="who"><span class="note">Lädt …</span></div>
+
+<h2>Export als CSV</h2>
+<div class="row">
+<select id="month" aria-label="Monat" style="flex:1 1 180px"></select>
+<button class="btn pri" id="csv" type="button">CSV teilen / speichern</button>
+<button class="btn" id="copy" type="button">Kopieren</button>
+</div>
+<p class="note">Spalten: Name; Status; Datum; Uhrzeit; Stunden. Trennzeichen Semikolon, öffnet direkt in Excel.</p>
+<textarea id="csvbox" readonly hidden aria-label="CSV-Inhalt"></textarea>
+
+<h2>Letzte Stempelzeiten</h2>
+<ul id="list"></ul>
+</main>
+<div id="dlg" role="dialog" aria-modal="true"><div><p id="dlgt"></p><div class="row"><button class="btn pri" id="dyes" type="button">Löschen</button><button class="btn" id="dno" type="button">Abbrechen</button></div></div></div>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const dstr=d=>pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+d.getFullYear();
+const tstr=d=>pad(d.getHours())+':'+pad(d.getMinutes());
+const mkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
+const MON=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+let rows=[];let mode='wait';let busy=false;
+
+function tick(){const d=new Date();$('clock').textContent=tstr(d)+':'+pad(d.getSeconds());$('date').textContent=d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
+tick();setInterval(tick,1000);
+
+$('name').value=LS.get('sz_name','');
+$('name').addEventListener('change',()=>{LS.set('sz_name',$('name').value.trim());render()});
+
+function say(t,c){const m=$('msg');m.textContent=t;m.className=c||''}
+
+function sorted(){return rows.slice().sort((a,b)=>a.ts-b.ts)}
+
+function status(){const st={};for(const r of sorted())st[r.name]=r;return st}
+
+function render(){
+  const st=status();
+  const names=Object.keys(st).sort((a,b)=>a.localeCompare(b,'de'));
+  $('names').innerHTML=names.map(n=>'<option value="'+esc(n)+'">').join('');
+  const here=names.filter(n=>st[n].typ==='anwesend');
+  $('who').innerHTML=mode==='wait'?'<span class="note">Lädt …</span>':here.length?here.map(n=>'<span class="chip"><b style="background:var(--go)"></b>'+esc(n)+' <span class="note">seit '+tstr(new Date(st[n].ts))+'</span></span>').join(''):'<span class="note">Niemand eingestempelt.</span>';
+  const me=$('name').value.trim();
+  const cur=st[me];
+  $('in').disabled=!!(cur&&cur.typ==='anwesend');
+  $('out').disabled=!cur||cur.typ!=='anwesend';
+  // months
+  const sel=$('month');const keep=sel.value||LS.get('sz_month','');
+  const ms=new Set([mkey(new Date())]);rows.forEach(r=>ms.add(mkey(new Date(r.ts))));
+  const ml=[...ms].sort().reverse();
+  sel.innerHTML=ml.map(k=>{const[y,m]=k.split('-');return '<option value="'+k+'">'+MON[+m-1]+' '+y+'</option>'}).join('');
+  if(ml.includes(keep))sel.value=keep;
+  // list
+  const last=sorted().reverse().slice(0,60);let day='';let h='';
+  for(const r of last){const d=new Date(r.ts);const ds=dstr(d);if(ds!==day){day=ds;h+='<li class="day">'+esc(d.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'long'}))+'</li>'}
+    h+='<li><span class="t">'+tstr(d)+'</span><span class="n">'+esc(r.name)+'</span><span class="s '+(r.typ==='anwesend'?'in':'out')+'">'+(r.typ==='anwesend'?'Anwesend':'Abwesend')+'</span><button type="button" data-del="'+esc(r.id)+'" aria-label="Eintrag löschen">✕</button></li>'}
+  $('list').innerHTML=h||'<li class="note">Noch keine Stempelzeiten.</li>';
+}
+
+async function stamp(typ){
+  const name=$('name').value.trim();
+  if(!name){say('Bitte zuerst deinen Namen eintragen.','out');$('name').focus();return}
+  if(busy)return;busy=true;
+  LS.set('sz_name',name);
+  const now=new Date();
+  const id=now.getTime().toString(36)+Math.random().toString(36).slice(2,7);
+  const rec={id,name,typ,ts:now.getTime()};
+  try{
+    rows.push(rec);LS.set('sz_local',rows);render();
+    say((typ==='anwesend'?'Eingestempelt: ':'Ausgestempelt: ')+name+' um '+tstr(now)+' Uhr',typ==='anwesend'?'in':'out');
+  }catch(e){say('Speichern fehlgeschlagen. Bitte nochmal versuchen.','out')}
+  busy=false;
+}
+$('in').addEventListener('click',()=>stamp('anwesend'));
+$('out').addEventListener('click',()=>stamp('abwesend'));
+
+let delId=null;
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;delId=b.dataset.del;const r=rows.find(x=>x.id===delId);if(!r)return;$('dlgt').textContent='Eintrag löschen? '+r.name+', '+(r.typ==='anwesend'?'Anwesend':'Abwesend')+', '+dstr(new Date(r.ts))+' '+tstr(new Date(r.ts));$('dlg').style.display='flex';$('dno').focus()});
+$('dno').addEventListener('click',()=>{$('dlg').style.display='none'});
+$('dyes').addEventListener('click',async()=>{$('dlg').style.display='none';rows=rows.filter(r=>r.id!==delId);LS.set('sz_local',rows);render()});
+
+function csv(){
+  const k=$('month').value;LS.set('sz_month',k);
+  const all=sorted();const open={};const out=[['Name','Status','Datum','Uhrzeit','Stunden']];
+  for(const r of all){const d=new Date(r.ts);let hrs='';
+    if(r.typ==='anwesend')open[r.name]=r.ts;else if(open[r.name]){hrs=((r.ts-open[r.name])/36e5).toFixed(2).replace('.',',');delete open[r.name]}
+    if(mkey(d)===k)out.push([r.name,r.typ==='anwesend'?'Anwesend':'Abwesend',dstr(d),tstr(d),hrs])}
+  return '\ufeff'+out.map(l=>l.map(v=>/[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v).join(';')).join('\r\n')+'\r\n';
+}
+$('csv').addEventListener('click',async()=>{
+  const data=csv();const name='Stempelzeiten_'+($('name').value.trim()||'Handy').replace(/[^\wÄÖÜäöüß-]+/g,'_')+'_'+$('month').value+'.csv';
+  const file=new File([data],name,{type:'text/csv'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});say('CSV geteilt.','in');return}}
+  catch(e){if(e&&e.name==='AbortError'){say('Teilen abgebrochen.','');return}}
+  try{const u=URL.createObjectURL(file);const l=document.createElement('a');l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);say('CSV gespeichert: '+name,'in')}
+  catch(e){showBox(data);say('Bitte „Kopieren“ nutzen.','out')}
+});
+function showBox(t){const b=$('csvbox');b.hidden=false;b.value=t}
+$('copy').addEventListener('click',async()=>{const t=csv();try{await navigator.clipboard.writeText(t);say('CSV in die Zwischenablage kopiert.','in')}catch(e){showBox(t);$('csvbox').select();say('Bitte den markierten Text kopieren.','')}});
+$('month').addEventListener('change',()=>{LS.set('sz_month',$('month').value);$('csvbox').hidden=true});
+
+function storeOk(){try{localStorage.setItem('sz_t','1');localStorage.removeItem('sz_t');return true}catch(e){return false}}
+mode='local';rows=LS.get('sz_local',[]);
+{const b=$('banner');b.style.display='block';
+ b.textContent=storeOk()?'Die Zeiten werden nur auf diesem Handy gespeichert. Zum Monatsende „CSV teilen“ tippen und per Mail an Sven schicken.':'Achtung: Dieser Browser erlaubt kein Speichern. Die Zeiten gehen beim Schließen verloren.';}
+render();
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
