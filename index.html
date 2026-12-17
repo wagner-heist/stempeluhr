@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stempeluhr Hausmeister</title>
+<title>Stempeluhr</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0e1116">
@@ -29,7 +29,7 @@ input,select,button{font:inherit;font-size:16px}
 input,select{width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 input:focus,select:focus,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .big{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:16px}
-.big button{min-height:120px;border:0;border-radius:16px;color:#fff;font-size:22px;font-weight:800;cursor:pointer}
+.big button{min-height:96px;border:0;border-radius:16px;color:#fff;font-size:22px;font-weight:800;cursor:pointer}
 .big button:active{transform:scale(.97)}
 #in{background:var(--go)}#out{background:var(--stop)}
 .big button:disabled{opacity:.4}
@@ -54,6 +54,24 @@ li button{border:0;background:none;color:var(--mut);font-size:14px;min-height:44
 #dlg div{background:var(--bg);padding:20px;border-radius:14px;max-width:360px}
 textarea{width:100%;height:120px;font:13px monospace;margin-top:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.big button:active{transform:none}}
+#pause{width:100%;margin-top:12px;min-height:56px;border:0;border-radius:14px;background:#ffb400;color:#0e1116;font-size:18px;font-weight:800;cursor:pointer}
+#pause:disabled{opacity:.4}
+#state{margin-top:14px;font-weight:600}
+.warn{display:none;background:var(--stop);color:#fff;padding:12px;border-radius:12px;margin-top:14px;font-weight:600}
+.warn .row{margin-top:8px}.warn .btn{border-color:#fff;background:transparent;color:#fff}
+.sums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sums div{background:var(--card);border-radius:12px;padding:10px 12px}
+.sums b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
+.sums span{color:var(--mut);font-size:14px}
+.ps{color:#b07a00}
+li .s{white-space:nowrap}
+li .m{color:var(--mut);font-size:13px}
+#edit{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
+#edit>div{background:var(--bg);padding:20px;border-radius:14px;width:100%;max-width:380px}
+#edit h3{margin:0 0 4px;font-size:20px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;align-items:center}
+@media(prefers-color-scheme:dark){.ps{color:#ffb400}}
 </style>
 </head>
 <body>
@@ -62,15 +80,27 @@ textarea{width:100%;height:120px;font:13px monospace;margin-top:8px;background:v
 <label for="name">Dein Name</label>
 <input id="name" list="names" autocomplete="off" placeholder="z. B. Sven">
 <datalist id="names"></datalist>
+<div id="state"></div>
 <div class="big">
 <button id="in" type="button">Anwesend</button>
 <button id="out" type="button">Abwesend</button>
 </div>
+<button id="pause" type="button">Pause starten</button>
 <div id="msg" role="status"></div>
+<div class="warn" id="remind"><div id="remindt"></div><div class="row"><button class="btn" id="rnow" type="button">Jetzt ausstempeln</button><button class="btn" id="rfix" type="button">Ende nachtragen</button></div></div>
 <div id="banner"></div>
+
+<h2>Meine Arbeitszeit</h2>
+<div class="sums"><div><b id="sday">0:00</b><span>Heute</span></div><div><b id="sweek">0:00</b><span>Diese Woche</span></div><div><b id="smonth">0:00</b><span>Dieser Monat</span></div></div>
+<p class="note">Stunden:Minuten ohne Pausen. Eine laufende Schicht zählt bis jetzt mit.</p>
 
 <h2>Gerade anwesend</h2>
 <div id="who"><span class="note">Lädt …</span></div>
+
+<h2>Letzte Stempelzeiten</h2>
+<button class="btn" id="add" type="button">+ Stempel nachtragen</button>
+<p class="note">Auf einen Eintrag tippen, um ihn zu ändern oder zu löschen.</p>
+<ul id="list"></ul>
 
 <h2>Export als CSV</h2>
 <div class="row">
@@ -78,13 +108,25 @@ textarea{width:100%;height:120px;font:13px monospace;margin-top:8px;background:v
 <button class="btn pri" id="csv" type="button">CSV teilen / speichern</button>
 <button class="btn" id="copy" type="button">Kopieren</button>
 </div>
-<p class="note">Spalten: Name; Status; Datum; Uhrzeit; Stunden. Trennzeichen Semikolon, öffnet direkt in Excel.</p>
+<p class="note">Spalten: Name; Status; Datum; Uhrzeit; Pause; Arbeitszeit; Nachgetragen. Pause und Arbeitszeit in Stunden stehen in der Zeile „Abwesend“. Öffnet direkt in Excel.</p>
 <textarea id="csvbox" readonly hidden aria-label="CSV-Inhalt"></textarea>
 
-<h2>Letzte Stempelzeiten</h2>
-<ul id="list"></ul>
+<details><summary>Erinnerung</summary>
+<label for="rtime">Erinnern, wenn ich ab dieser Uhrzeit noch eingestempelt bin</label>
+<input id="rtime" type="time" value="18:00">
+<p class="note">Die Erinnerung erscheint, sobald du die App öffnest oder sie offen ist. Mitteilungen bei geschlossener App kann eine Web-App ohne eigenen Server nicht schicken. Wer am Vortag vergessen hat auszustempeln, wird beim nächsten Öffnen gefragt.</p>
+<button class="btn" id="notif" type="button">Mitteilungen erlauben</button>
+</details>
 </main>
-<div id="dlg" role="dialog" aria-modal="true"><div><p id="dlgt"></p><div class="row"><button class="btn pri" id="dyes" type="button">Löschen</button><button class="btn" id="dno" type="button">Abbrechen</button></div></div></div>
+
+<div id="edit" role="dialog" aria-modal="true" aria-labelledby="et"><div>
+<h3 id="et">Stempel nachtragen</h3>
+<p class="note" id="en"></p>
+<label for="etyp">Status</label>
+<select id="etyp"><option value="anwesend">Anwesend</option><option value="pause">Pause Anfang</option><option value="pauseende">Pause Ende</option><option value="abwesend">Abwesend</option></select>
+<div class="two"><div><label for="edate">Datum</label><input id="edate" type="date"></div><div><label for="etime">Uhrzeit</label><input id="etime" type="time"></div></div>
+<div class="row" style="margin-top:18px"><button class="btn pri" id="esave" type="button">Speichern</button><button class="btn" id="edel" type="button">Löschen</button><button class="btn" id="eno" type="button">Abbrechen</button></div>
+</div></div>
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -92,79 +134,177 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const pad=n=>String(n).padStart(2,'0');
 const dstr=d=>pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+d.getFullYear();
 const tstr=d=>pad(d.getHours())+':'+pad(d.getMinutes());
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const mkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
+const hm=ms=>{const m=Math.max(0,Math.round(ms/6e4));return Math.floor(m/60)+':'+pad(m%60)};
+const hrs=ms=>(ms/36e5).toFixed(2).replace('.',',');
 const MON=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const LBL={anwesend:'Anwesend',pause:'Pause Anfang',pauseende:'Pause Ende',abwesend:'Abwesend'};
+const CLS={anwesend:'in',pause:'ps',pauseende:'ps',abwesend:'out'};
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
-let rows=[];let mode='wait';let busy=false;
+let rows=LS.get('sz_local',[]);
+const save=()=>LS.set('sz_local',rows);
+const me=()=>$('name').value.trim();
+const sorted=()=>rows.slice().sort((a,b)=>a.ts-b.ts);
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+// Zustand je Person: out | in | pause, plus Schichten mit Netto-Arbeitszeit
+function analyse(){
+  const P={};
+  for(const r of sorted()){
+    const p=P[r.name]||(P[r.name]={state:'out',start:0,pStart:0,pause:0,since:0,shifts:[],end:{}});
+    if(r.typ==='anwesend'){
+      if(p.state==='out'){p.state='in';p.start=r.ts;p.pause=0;p.since=r.ts}
+      else if(p.state==='pause'){p.pause+=r.ts-p.pStart;p.state='in';p.since=r.ts}
+    }else if(r.typ==='pause'){
+      if(p.state==='in'){p.state='pause';p.pStart=r.ts;p.since=r.ts}
+    }else if(r.typ==='pauseende'){
+      if(p.state==='pause'){p.pause+=r.ts-p.pStart;p.state='in';p.since=r.ts}
+    }else if(r.typ==='abwesend'){
+      if(p.state!=='out'){if(p.state==='pause')p.pause+=r.ts-p.pStart;
+        const s={start:p.start,end:r.ts,pause:p.pause,net:r.ts-p.start-p.pause};p.shifts.push(s);p.end[r.id]=s;p.state='out';p.since=r.ts}
+    }
+  }
+  return P;
+}
+function openShift(p,now){if(!p||p.state==='out')return null;let pause=p.pause;if(p.state==='pause')pause+=now-p.pStart;return{start:p.start,end:now,pause,net:now-p.start-pause}}
 
 function tick(){const d=new Date();$('clock').textContent=tstr(d)+':'+pad(d.getSeconds());$('date').textContent=d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
 tick();setInterval(tick,1000);
 
 $('name').value=LS.get('sz_name','');
-$('name').addEventListener('change',()=>{LS.set('sz_name',$('name').value.trim());render()});
+$('name').addEventListener('input',()=>{LS.set('sz_name',me());render()});
+$('rtime').value=LS.get('sz_rtime','18:00');
+$('rtime').addEventListener('change',()=>{LS.set('sz_rtime',$('rtime').value||'18:00');render()});
 
 function say(t,c){const m=$('msg');m.textContent=t;m.className=c||''}
 
-function sorted(){return rows.slice().sort((a,b)=>a.ts-b.ts)}
-
-function status(){const st={};for(const r of sorted())st[r.name]=r;return st}
+function sums(p,now){
+  const d=new Date(now);const day0=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const wd=(d.getDay()+6)%7;const week0=day0-wd*864e5;const week0d=new Date(d.getFullYear(),d.getMonth(),d.getDate()-wd).getTime();
+  const mon0=new Date(d.getFullYear(),d.getMonth(),1).getTime();
+  const list=p?p.shifts.slice():[];const o=openShift(p,now);if(o)list.push(o);
+  let a=0,w=0,m=0;for(const s of list){if(s.start>=day0)a+=s.net;if(s.start>=week0d)w+=s.net;if(s.start>=mon0)m+=s.net}
+  return[a,w,m];
+}
 
 function render(){
-  const st=status();
-  const names=Object.keys(st).sort((a,b)=>a.localeCompare(b,'de'));
+  const P=analyse();const now=Date.now();const name=me();const p=P[name];
+  const names=Object.keys(P).sort((a,b)=>a.localeCompare(b,'de'));
   $('names').innerHTML=names.map(n=>'<option value="'+esc(n)+'">').join('');
-  const here=names.filter(n=>st[n].typ==='anwesend');
-  $('who').innerHTML=mode==='wait'?'<span class="note">Lädt …</span>':here.length?here.map(n=>'<span class="chip"><b style="background:var(--go)"></b>'+esc(n)+' <span class="note">seit '+tstr(new Date(st[n].ts))+'</span></span>').join(''):'<span class="note">Niemand eingestempelt.</span>';
-  const me=$('name').value.trim();
-  const cur=st[me];
-  $('in').disabled=!!(cur&&cur.typ==='anwesend');
-  $('out').disabled=!cur||cur.typ!=='anwesend';
-  // months
+  const st=p?p.state:'out';
+  $('in').disabled=st!=='out';
+  $('out').disabled=st==='out';
+  $('pause').disabled=st==='out';
+  $('pause').textContent=st==='pause'?'Pause beenden':'Pause starten';
+  $('state').textContent=!name?'':st==='in'?'Anwesend seit '+tstr(new Date(p.since))+' Uhr':st==='pause'?'In Pause seit '+tstr(new Date(p.since))+' Uhr':'Nicht eingestempelt';
+  $('state').className=st==='in'?'in':st==='pause'?'ps':'';
+  const [a,w,m]=sums(p,now);$('sday').textContent=hm(a);$('sweek').textContent=hm(w);$('smonth').textContent=hm(m);
+  const here=names.filter(n=>P[n].state!=='out');
+  $('who').innerHTML=here.length?here.map(n=>'<span class="chip"><b style="background:var('+(P[n].state==='pause'?'--mut':'--go')+')"></b>'+esc(n)+' <span class="note">'+(P[n].state==='pause'?'Pause seit ':'seit ')+tstr(new Date(P[n].since))+'</span></span>').join(''):'<span class="note">Niemand eingestempelt.</span>';
+  // Monate
   const sel=$('month');const keep=sel.value||LS.get('sz_month','');
   const ms=new Set([mkey(new Date())]);rows.forEach(r=>ms.add(mkey(new Date(r.ts))));
   const ml=[...ms].sort().reverse();
-  sel.innerHTML=ml.map(k=>{const[y,m]=k.split('-');return '<option value="'+k+'">'+MON[+m-1]+' '+y+'</option>'}).join('');
+  sel.innerHTML=ml.map(k=>{const[y,mo]=k.split('-');return '<option value="'+k+'">'+MON[+mo-1]+' '+y+'</option>'}).join('');
   if(ml.includes(keep))sel.value=keep;
-  // list
-  const last=sorted().reverse().slice(0,60);let day='';let h='';
-  for(const r of last){const d=new Date(r.ts);const ds=dstr(d);if(ds!==day){day=ds;h+='<li class="day">'+esc(d.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'long'}))+'</li>'}
-    h+='<li><span class="t">'+tstr(d)+'</span><span class="n">'+esc(r.name)+'</span><span class="s '+(r.typ==='anwesend'?'in':'out')+'">'+(r.typ==='anwesend'?'Anwesend':'Abwesend')+'</span><button type="button" data-del="'+esc(r.id)+'" aria-label="Eintrag löschen">✕</button></li>'}
+  // Liste
+  const ends={};names.forEach(n=>Object.assign(ends,P[n].end));
+  let day='',h='';
+  for(const r of sorted().reverse().slice(0,80)){const d=new Date(r.ts);const ds=dstr(d);
+    if(ds!==day){day=ds;h+='<li class="day">'+esc(d.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'long'}))+'</li>'}
+    const e=ends[r.id];
+    h+='<li><span class="t">'+tstr(d)+'</span><span class="n">'+esc(r.name)+(r.m?' <span class="m">nachgetragen</span>':'')+(e?'<br><span class="m">'+hm(e.net)+' h gearbeitet'+(e.pause>=6e4?', '+hm(e.pause)+' Pause':'')+'</span>':'')+'</span><span class="s '+(CLS[r.typ]||'')+'">'+(LBL[r.typ]||'')+'</span><button type="button" data-ed="'+esc(r.id)+'" aria-label="Eintrag bearbeiten">Ändern</button></li>'}
   $('list').innerHTML=h||'<li class="note">Noch keine Stempelzeiten.</li>';
+  remind(p,now);
 }
 
-async function stamp(typ){
-  const name=$('name').value.trim();
+// Erinnerung
+let notified=LS.get('sz_notified','');
+function remind(p,now){
+  const box=$('remind');
+  if(!p||p.state==='out'){box.style.display='none';return}
+  const d=new Date(now);const s=new Date(p.start);
+  const [rh,rm]=($('rtime').value||'18:00').split(':').map(Number);
+  const late=d.getHours()*60+d.getMinutes()>=rh*60+rm;
+  const old=ymd(s)!==ymd(d);
+  if(!late&&!old){box.style.display='none';return}
+  box.style.display='block';
+  $('remindt').textContent=old?'Du bist seit '+dstr(s)+' um '+tstr(s)+' Uhr eingestempelt. Ausstempeln vergessen?':'Es ist nach '+pad(rh)+':'+pad(rm)+' Uhr und du bist noch eingestempelt.';
+  $('rnow').hidden=old;
+  const key=me()+'|'+ymd(d);
+  if(late&&!old&&notified!==key&&'Notification' in window&&Notification.permission==='granted'){
+    notified=key;LS.set('sz_notified',key);
+    const t='Noch eingestempelt',o={body:'Du bist noch als anwesend gestempelt. Ausstempeln nicht vergessen.',icon:'icon-192.png'};
+    navigator.serviceWorker?.getRegistration().then(r=>r?r.showNotification(t,o):new Notification(t,o)).catch(()=>{});
+  }
+}
+$('rnow').addEventListener('click',()=>stamp('abwesend'));
+$('rfix').addEventListener('click',()=>{openEdit(null,'abwesend')});
+$('notif').addEventListener('click',async()=>{
+  if(!('Notification' in window)){say('Mitteilungen gehen hier nicht. Auf dem iPhone erst „Zum Home-Bildschirm“ hinzufügen und von dort öffnen.','');return}
+  try{const r=await Notification.requestPermission();say(r==='granted'?'Mitteilungen erlaubt.':'Mitteilungen nicht erlaubt.','')}catch(e){}
+});
+
+function stamp(typ){
+  const name=me();
   if(!name){say('Bitte zuerst deinen Namen eintragen.','out');$('name').focus();return}
-  if(busy)return;busy=true;
   LS.set('sz_name',name);
   const now=new Date();
-  const id=now.getTime().toString(36)+Math.random().toString(36).slice(2,7);
-  const rec={id,name,typ,ts:now.getTime()};
-  try{
-    rows.push(rec);LS.set('sz_local',rows);render();
-    say((typ==='anwesend'?'Eingestempelt: ':'Ausgestempelt: ')+name+' um '+tstr(now)+' Uhr',typ==='anwesend'?'in':'out');
-  }catch(e){say('Speichern fehlgeschlagen. Bitte nochmal versuchen.','out')}
-  busy=false;
+  rows.push({id:newId(),name,typ,ts:now.getTime()});save();render();
+  const txt={anwesend:'Eingestempelt',pause:'Pause gestartet',pauseende:'Pause beendet',abwesend:'Ausgestempelt'}[typ];
+  say(txt+': '+name+' um '+tstr(now)+' Uhr',CLS[typ]);
 }
 $('in').addEventListener('click',()=>stamp('anwesend'));
 $('out').addEventListener('click',()=>stamp('abwesend'));
+$('pause').addEventListener('click',()=>{const p=analyse()[me()];stamp(p&&p.state==='pause'?'pauseende':'pause')});
 
-let delId=null;
-$('list').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;delId=b.dataset.del;const r=rows.find(x=>x.id===delId);if(!r)return;$('dlgt').textContent='Eintrag löschen? '+r.name+', '+(r.typ==='anwesend'?'Anwesend':'Abwesend')+', '+dstr(new Date(r.ts))+' '+tstr(new Date(r.ts));$('dlg').style.display='flex';$('dno').focus()});
-$('dno').addEventListener('click',()=>{$('dlg').style.display='none'});
-$('dyes').addEventListener('click',async()=>{$('dlg').style.display='none';rows=rows.filter(r=>r.id!==delId);LS.set('sz_local',rows);render()});
+// Nachtragen / Korrigieren
+let edId=null;
+function openEdit(id,typ){
+  const r=id?rows.find(x=>x.id===id):null;
+  if(!r&&!me()){say('Bitte zuerst deinen Namen eintragen.','out');$('name').focus();return}
+  edId=r?r.id:null;
+  const d=r?new Date(r.ts):new Date();
+  $('et').textContent=r?'Stempel ändern':'Stempel nachtragen';
+  $('en').textContent='Name: '+(r?r.name:me());
+  $('etyp').value=r?r.typ:(typ||'anwesend');
+  $('edate').value=ymd(d);$('etime').value=tstr(d);
+  $('edel').hidden=!r;
+  $('edit').style.display='flex';$('etyp').focus();
+}
+$('add').addEventListener('click',()=>openEdit(null));
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-ed]');if(b)openEdit(b.dataset.ed)});
+$('eno').addEventListener('click',()=>{$('edit').style.display='none'});
+$('esave').addEventListener('click',()=>{
+  const dv=$('edate').value,tv=$('etime').value;
+  if(!dv||!tv){say('Bitte Datum und Uhrzeit angeben.','out');return}
+  const[y,mo,da]=dv.split('-').map(Number);const[hh,mi]=tv.split(':').map(Number);
+  const ts=new Date(y,mo-1,da,hh,mi).getTime();
+  if(ts>Date.now()+6e4){say('Die Zeit liegt in der Zukunft.','out');return}
+  const typ=$('etyp').value;
+  if(edId){const r=rows.find(x=>x.id===edId);if(r){r.ts=ts;r.typ=typ;r.m=1}}
+  else rows.push({id:newId(),name:me(),typ,ts,m:1});
+  save();$('edit').style.display='none';render();say(edId?'Eintrag geändert.':'Stempel nachgetragen.','in');
+});
+$('edel').addEventListener('click',()=>{
+  if($('edel').dataset.sure!=='1'){$('edel').dataset.sure='1';$('edel').textContent='Wirklich löschen?';return}
+  rows=rows.filter(r=>r.id!==edId);save();$('edit').style.display='none';render();say('Eintrag gelöscht.','');
+});
+new MutationObserver(()=>{if($('edit').style.display!=='flex'){$('edel').dataset.sure='';$('edel').textContent='Löschen'}}).observe($('edit'),{attributes:true});
 
+// CSV
 function csv(){
   const k=$('month').value;LS.set('sz_month',k);
-  const all=sorted();const open={};const out=[['Name','Status','Datum','Uhrzeit','Stunden']];
-  for(const r of all){const d=new Date(r.ts);let hrs='';
-    if(r.typ==='anwesend')open[r.name]=r.ts;else if(open[r.name]){hrs=((r.ts-open[r.name])/36e5).toFixed(2).replace('.',',');delete open[r.name]}
-    if(mkey(d)===k)out.push([r.name,r.typ==='anwesend'?'Anwesend':'Abwesend',dstr(d),tstr(d),hrs])}
+  const P=analyse();const ends={};Object.values(P).forEach(p=>Object.assign(ends,p.end));
+  const out=[['Name','Status','Datum','Uhrzeit','Pause','Arbeitszeit','Nachgetragen']];
+  for(const r of sorted()){const d=new Date(r.ts);if(mkey(d)!==k)continue;const e=ends[r.id];
+    out.push([r.name,LBL[r.typ]||r.typ,dstr(d),tstr(d),e?hrs(e.pause):'',e?hrs(e.net):'',r.m?'ja':''])}
   return '\ufeff'+out.map(l=>l.map(v=>/[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v).join(';')).join('\r\n')+'\r\n';
 }
 $('csv').addEventListener('click',async()=>{
-  const data=csv();const name='Stempelzeiten_'+($('name').value.trim()||'Handy').replace(/[^\wÄÖÜäöüß-]+/g,'_')+'_'+$('month').value+'.csv';
+  const data=csv();const name='Stempelzeiten_'+(me()||'Handy').replace(/[^\wÄÖÜäöüß-]+/g,'_')+'_'+$('month').value+'.csv';
   const file=new File([data],name,{type:'text/csv'});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});say('CSV geteilt.','in');return}}
   catch(e){if(e&&e.name==='AbortError'){say('Teilen abgebrochen.','');return}}
@@ -176,10 +316,11 @@ $('copy').addEventListener('click',async()=>{const t=csv();try{await navigator.c
 $('month').addEventListener('change',()=>{LS.set('sz_month',$('month').value);$('csvbox').hidden=true});
 
 function storeOk(){try{localStorage.setItem('sz_t','1');localStorage.removeItem('sz_t');return true}catch(e){return false}}
-mode='local';rows=LS.get('sz_local',[]);
 {const b=$('banner');b.style.display='block';
  b.textContent=storeOk()?'Die Zeiten werden nur auf diesem Handy gespeichert. Zum Monatsende „CSV teilen“ tippen und per Mail an Sven schicken.':'Achtung: Dieser Browser erlaubt kein Speichern. Die Zeiten gehen beim Schließen verloren.';}
 render();
+setInterval(render,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
