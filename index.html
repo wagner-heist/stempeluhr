@@ -230,8 +230,13 @@ function render(){
 
 // Soll / Rest
 function soll(p,now,a,w){
-  const target=(+LS.get('sz_soll',39)||0)*36e5;
+  const full=(+LS.get('sz_soll',39)||0)*36e5;
   const d=new Date(now);const wd=(d.getDay()+6)%7; // 0=Mo
+  // Woche anteilig, wenn die App erst in dieser Woche benutzt wird
+  const first=rows.filter(r=>r.name===me()).reduce((x,r)=>Math.min(x,r.ts),now);
+  const week0=new Date(d.getFullYear(),d.getMonth(),d.getDate()-wd).getTime();
+  let skip=0;if(first>week0){const f=new Date(first);skip=Math.min(5,Math.round((new Date(f.getFullYear(),f.getMonth(),f.getDate()).getTime()-week0)/864e5))}
+  const target=full*(5-skip)/5;
   const workday=wd<5;
   const daysLeft=workday?5-wd:0;
   const restWeek=target-w;
@@ -243,7 +248,7 @@ function soll(p,now,a,w){
   set('rweek','rweekl',restWeek,'Woche noch','Woche über Soll');
   const st=p?p.state:'out';
   $('rend').textContent=workday&&restDay>0&&st==='in'?tstr(new Date(now+restDay)):'–';
-  $('sollnote').textContent='Soll '+String(target/36e5).replace('.',',')+' h pro Woche, heute '+(workday?hm(todayTarget)+' h':'frei')+'. Stunden:Minuten ohne Pausen, eine laufende Schicht zählt bis jetzt mit.';
+  $('sollnote').textContent='Soll '+String(full/36e5).replace('.',',')+' h pro Woche'+(skip?' (diese Woche anteilig '+hm(target)+' h, da erst ab '+['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][Math.min(skip,5)]+' gestempelt)':'')+', heute '+(workday?hm(todayTarget)+' h':'frei')+'. Stunden:Minuten ohne Pausen, eine laufende Schicht zählt bis jetzt mit.';
 }
 
 // Erinnerung
