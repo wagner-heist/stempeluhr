@@ -64,6 +64,7 @@ textarea{width:100%;height:120px;font:13px monospace;margin-top:8px;background:v
 .sums b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
 .sums span{color:var(--mut);font-size:14px}
 .ps{color:#b07a00}
+.soll{margin-top:8px}.soll div{background:transparent;border:2px solid var(--line)}.over b{color:var(--go)}
 li .s{white-space:nowrap}
 li .m{color:var(--mut);font-size:13px}
 #edit{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
@@ -92,7 +93,8 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 
 <h2>Meine Arbeitszeit</h2>
 <div class="sums"><div><b id="sday">0:00</b><span>Heute</span></div><div><b id="sweek">0:00</b><span>Diese Woche</span></div><div><b id="smonth">0:00</b><span>Dieser Monat</span></div></div>
-<p class="note">Stunden:Minuten ohne Pausen. Eine laufende Schicht zählt bis jetzt mit.</p>
+<div class="sums soll"><div><b id="rday">0:00</b><span id="rdayl">Heute noch</span></div><div><b id="rweek">0:00</b><span id="rweekl">Woche noch</span></div><div><b id="rend">–</b><span>Feierabend ca.</span></div></div>
+<p class="note" id="sollnote">Stunden:Minuten ohne Pausen. Eine laufende Schicht zählt bis jetzt mit.</p>
 
 <h2>Gerade anwesend</h2>
 <div id="who"><span class="note">Lädt …</span></div>
@@ -111,7 +113,10 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 <p class="note">Spalten: Name; Status; Datum; Uhrzeit; Pause; Arbeitszeit; Nachgetragen. Pause und Arbeitszeit in Stunden stehen in der Zeile „Abwesend“. Öffnet direkt in Excel.</p>
 <textarea id="csvbox" readonly hidden aria-label="CSV-Inhalt"></textarea>
 
-<details><summary>Erinnerung</summary>
+<details><summary>Einstellungen</summary>
+<label for="soll">Soll-Arbeitszeit pro Woche (Stunden)</label>
+<input id="soll" type="number" inputmode="decimal" min="0" max="80" step="0.25" value="39">
+<p class="note">Verteilt auf Montag bis Freitag. Die App rechnet aus, wie viel du heute und in der restlichen Woche noch arbeiten musst.</p>
 <label for="rtime">Erinnern, wenn ich ab dieser Uhrzeit noch eingestempelt bin</label>
 <input id="rtime" type="time" value="18:00">
 <p class="note">Die Erinnerung erscheint, sobald du die App öffnest oder sie offen ist. Mitteilungen bei geschlossener App kann eine Web-App ohne eigenen Server nicht schicken. Wer am Vortag vergessen hat auszustempeln, wird beim nächsten Öffnen gefragt.</p>
@@ -176,6 +181,8 @@ tick();setInterval(tick,1000);
 $('name').value=LS.get('sz_name','');
 $('name').addEventListener('input',()=>{LS.set('sz_name',me());render()});
 $('rtime').value=LS.get('sz_rtime','18:00');
+$('soll').value=LS.get('sz_soll',39);
+$('soll').addEventListener('change',()=>{const v=parseFloat(String($('soll').value).replace(',','.'));LS.set('sz_soll',isFinite(v)&&v>=0?v:39);$('soll').value=LS.get('sz_soll',39);render()});
 $('rtime').addEventListener('change',()=>{LS.set('sz_rtime',$('rtime').value||'18:00');render()});
 
 function say(t,c){const m=$('msg');m.textContent=t;m.className=c||''}
@@ -201,6 +208,7 @@ function render(){
   $('state').textContent=!name?'':st==='in'?'Anwesend seit '+tstr(new Date(p.since))+' Uhr':st==='pause'?'In Pause seit '+tstr(new Date(p.since))+' Uhr':'Nicht eingestempelt';
   $('state').className=st==='in'?'in':st==='pause'?'ps':'';
   const [a,w,m]=sums(p,now);$('sday').textContent=hm(a);$('sweek').textContent=hm(w);$('smonth').textContent=hm(m);
+  soll(p,now,a,w);
   const here=names.filter(n=>P[n].state!=='out');
   $('who').innerHTML=here.length?here.map(n=>'<span class="chip"><b style="background:var('+(P[n].state==='pause'?'--mut':'--go')+')"></b>'+esc(n)+' <span class="note">'+(P[n].state==='pause'?'Pause seit ':'seit ')+tstr(new Date(P[n].since))+'</span></span>').join(''):'<span class="note">Niemand eingestempelt.</span>';
   // Monate
@@ -218,6 +226,24 @@ function render(){
     h+='<li><span class="t">'+tstr(d)+'</span><span class="n">'+esc(r.name)+(r.m?' <span class="m">nachgetragen</span>':'')+(e?'<br><span class="m">'+hm(e.net)+' h gearbeitet'+(e.pause>=6e4?', '+hm(e.pause)+' Pause':'')+'</span>':'')+'</span><span class="s '+(CLS[r.typ]||'')+'">'+(LBL[r.typ]||'')+'</span><button type="button" data-ed="'+esc(r.id)+'" aria-label="Eintrag bearbeiten">Ändern</button></li>'}
   $('list').innerHTML=h||'<li class="note">Noch keine Stempelzeiten.</li>';
   remind(p,now);
+}
+
+// Soll / Rest
+function soll(p,now,a,w){
+  const target=(+LS.get('sz_soll',39)||0)*36e5;
+  const d=new Date(now);const wd=(d.getDay()+6)%7; // 0=Mo
+  const workday=wd<5;
+  const daysLeft=workday?5-wd:0;
+  const restWeek=target-w;
+  const before=w-a;
+  const todayTarget=workday?Math.max(0,(target-before)/daysLeft):0;
+  const restDay=todayTarget-a;
+  const set=(id,lid,v,l1,l2)=>{$(id).textContent=hm(Math.abs(v));$(lid).textContent=v>=0?l1:l2;$(id).parentNode.className=v<0?'over':''};
+  set('rday','rdayl',workday?restDay:0,'Heute noch','Heute über Soll');
+  set('rweek','rweekl',restWeek,'Woche noch','Woche über Soll');
+  const st=p?p.state:'out';
+  $('rend').textContent=workday&&restDay>0&&st==='in'?tstr(new Date(now+restDay)):'–';
+  $('sollnote').textContent='Soll '+String(target/36e5).replace('.',',')+' h pro Woche, heute '+(workday?hm(todayTarget)+' h':'frei')+'. Stunden:Minuten ohne Pausen, eine laufende Schicht zählt bis jetzt mit.';
 }
 
 // Erinnerung
