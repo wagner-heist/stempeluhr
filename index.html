@@ -67,6 +67,27 @@ textarea{width:100%;height:120px;font:13px monospace;margin-top:8px;background:v
 .soll{margin-top:8px}.soll div{background:transparent;border:2px solid var(--line)}.over b{color:var(--go)}
 li .s{white-space:nowrap}
 li .m{color:var(--mut);font-size:13px}
+#pv{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
+#pv .top{background:#0e1116;color:#fff;padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#pv .top h3{margin:0;font-size:22px;font-weight:800;flex:1 1 200px}
+#pv .top .btn{border-color:#fff;background:transparent;color:#fff}#pv .top .btn.pri{background:#fff;color:#0e1116}
+#pvb{overflow:auto;padding:12px 16px 40px;flex:1}
+#pvb>div{max-width:720px;margin:0 auto}
+.tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:6px 0 16px}
+.tot div{border-radius:12px;padding:10px 12px;background:var(--card)}.tot b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}.tot span{font-size:14px;color:var(--mut)}
+.tot .g{background:#00a05a;color:#fff}.tot .g span,.tot .r span{color:#fff}.tot .r{background:#e6261f;color:#fff}
+.pvt{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
+.pvt th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:6px 6px;border-bottom:2px solid var(--line)}
+.pvt td{padding:8px 6px;border-bottom:1px solid var(--line)}
+.pvt tr.wk td{background:#0e1116;color:#fff;font-weight:800;border:0}
+.pvt tr.ws td{background:var(--card);font-weight:700}
+.pvt tr.we td:first-child{color:var(--mut)}
+.pvt .k{color:var(--go);font-weight:700}.pvt .g2{color:var(--stop);font-weight:700}.pvt .pz{color:#b07a00}.pvt .ar{font-weight:800}
+.tag{display:inline-block;font-size:12px;padding:1px 6px;border-radius:6px;background:#ffb400;color:#0e1116;margin-left:4px;font-weight:700}
+.pvt small{font-size:12px;white-space:nowrap}
+.pvt .name td{font-size:18px;font-weight:800;padding-top:18px;border:0}
+.pvt .plus{color:var(--go)}.pvt .minus{color:var(--stop)}
+@media(prefers-color-scheme:dark){.pvt .pz{color:#ffb400}}
 #edit{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
 #edit>div{background:var(--bg);padding:20px;border-radius:14px;width:100%;max-width:380px}
 #edit h3{margin:0 0 4px;font-size:20px}
@@ -108,7 +129,8 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 <h2>Export als CSV</h2>
 <div class="row">
 <select id="month" aria-label="Monat" style="flex:1 1 180px"></select>
-<button class="btn pri" id="csv" type="button">CSV teilen / speichern</button>
+<button class="btn pri" id="prev" type="button">Vorschau</button>
+<button class="btn" id="csv" type="button">CSV teilen / speichern</button>
 <button class="btn" id="copy" type="button">Kopieren</button>
 </div>
 <p class="note">Spalten: Name; Status; Datum; Uhrzeit; Pause; Pflichtpause abgezogen; Arbeitszeit; Nachgetragen. Die Stunden stehen in der Zeile „Abwesend“. Öffnet direkt in Excel.</p>
@@ -125,6 +147,7 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 </details>
 </main>
 
+<div id="pv" role="dialog" aria-modal="true" aria-labelledby="pvh"><div class="top"><h3 id="pvh">Vorschau</h3><button class="btn pri" id="pvcsv" type="button">CSV teilen</button><button class="btn" id="pvx" type="button">Schließen</button></div><div id="pvb"><div id="pvc"></div></div></div>
 <div id="edit" role="dialog" aria-modal="true" aria-labelledby="et"><div>
 <h3 id="et">Stempel nachtragen</h3>
 <p class="note" id="en"></p>
@@ -168,9 +191,10 @@ function law(W,stamped){
 function analyse(){
   const P={};
   for(const r of sorted()){
-    const p=P[r.name]||(P[r.name]={state:'out',start:0,pStart:0,pause:0,since:0,shifts:[],end:{}});
+    const p=P[r.name]||(P[r.name]={man:0,state:'out',start:0,pStart:0,pause:0,since:0,shifts:[],end:{}});
+    if(r.m&&(p.state!=='out'||r.typ==='anwesend'))p.man=1;
     if(r.typ==='anwesend'){
-      if(p.state==='out'){p.state='in';p.start=r.ts;p.pause=0;p.since=r.ts}
+      if(p.state==='out'){p.state='in';p.start=r.ts;p.pause=0;p.since=r.ts;p.man=r.m?1:0}
       else if(p.state==='pause'){p.pause+=r.ts-p.pStart;p.state='in';p.since=r.ts}
     }else if(r.typ==='pause'){
       if(p.state==='in'){p.state='pause';p.pStart=r.ts;p.since=r.ts}
@@ -178,7 +202,7 @@ function analyse(){
       if(p.state==='pause'){p.pause+=r.ts-p.pStart;p.state='in';p.since=r.ts}
     }else if(r.typ==='abwesend'){
       if(p.state!=='out'){if(p.state==='pause')p.pause+=r.ts-p.pStart;
-        const L=law(r.ts-p.start-p.pause,p.pause);const s={start:p.start,end:r.ts,pause:p.pause,auto:L.auto,net:L.net};p.shifts.push(s);p.end[r.id]=s;p.state='out';p.since=r.ts}
+        const L=law(r.ts-p.start-p.pause,p.pause);const s={start:p.start,end:r.ts,pause:p.pause,auto:L.auto,net:L.net,man:p.man||r.m?1:0};p.shifts.push(s);p.end[r.id]=s;p.state='out';p.since=r.ts}
     }
   }
   return P;
@@ -355,6 +379,42 @@ $('csv').addEventListener('click',async()=>{
   try{const u=URL.createObjectURL(file);const l=document.createElement('a');l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);say('CSV gespeichert: '+name,'in')}
   catch(e){showBox(data);say('Bitte „Kopieren“ nutzen.','out')}
 });
+// Vorschau
+function kw(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y0)/864e5+1)/7)}
+function preview(){
+  const k=$('month').value;LS.set('sz_month',k);const[y,mo]=k.split('-').map(Number);
+  const P=analyse();const now=Date.now();const soll=(+LS.get('sz_soll',39)||0)*36e5;
+  let h='';
+  const names=Object.keys(P).sort((a,b)=>(a===me()?-1:b===me()?1:a.localeCompare(b,'de')));
+  for(const n of names){
+    const p=P[n];const list=p.shifts.slice();const o=openShift(p,now);if(o)list.push({...o,open:1});
+    const sh=list.filter(s=>mkey(new Date(s.start))===k);if(!sh.length)continue;
+    let tot=0,pz=0,au=0,days=new Set();sh.forEach(s=>{tot+=s.net;pz+=s.pause;au+=s.auto;days.add(ymd(new Date(s.start)))});
+    // Monatssoll: Werktage Mo-Fr im Monat ab erstem Stempel dieser Person
+    const first=rows.filter(r=>r.name===n).reduce((x,r)=>Math.min(x,r.ts),now);
+    let wdays=0;const last=new Date(y,mo,0).getDate();
+    const today0=new Date(new Date(now).setHours(0,0,0,0)).getTime();
+    for(let d=1;d<=last;d++){const dt=new Date(y,mo-1,d);if(dt.getTime()>today0)break;const w=(dt.getDay()+6)%7;if(w<5&&dt.getTime()>=new Date(new Date(first).setHours(0,0,0,0)).getTime())wdays++}
+    const ms=soll/5*wdays;const diff=tot-ms;
+    h+='<h2 style="margin:8px 0">'+esc(n)+' · '+MON[mo-1]+' '+y+'</h2>';
+    h+='<div class="tot"><div><b>'+hm(tot)+'</b><span>Arbeitszeit</span></div><div><b>'+hm(ms)+'</b><span>Soll bis '+(new Date(y,mo,0).getTime()>=today0?'heute':'Monatsende')+' ('+wdays+' Werktage)</span></div><div class="'+(diff>=0?'g':'r')+'"><b>'+(diff>=0?'+':'−')+hm(Math.abs(diff))+'</b><span>'+(diff>=0?'Über Soll':'Unter Soll')+'</span></div><div><b>'+days.size+'</b><span>Arbeitstage</span></div><div><b>'+hm(pz+au)+'</b><span>Pausen gesamt</span></div></div>';
+    h+='<table class="pvt"><thead><tr><th>Tag</th><th>Kommen</th><th>Gehen</th><th>Pause</th><th>Arbeit</th></tr></thead><tbody>';
+    let cw=null,wsum=0;
+    const flush=()=>{if(cw!==null)h+='<tr class="ws"><td colspan="4">Summe KW '+cw+'</td><td class="ar">'+hm(wsum)+'</td></tr>'};
+    for(const s of sh){const d=new Date(s.start);const w=kw(d);
+      if(w!==cw){flush();cw=w;wsum=0;h+='<tr class="wk"><td colspan="5">KW '+w+'</td></tr>'}
+      wsum+=s.net;const we=d.getDay()%6===0;
+      h+='<tr'+(we?' class="we"':'')+'><td>'+esc(d.toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'}))+(s.man?'<span class="tag">nachgetr.</span>':'')+'</td><td class="k">'+tstr(d)+'</td><td class="g2">'+(s.open?'läuft':tstr(new Date(s.end)))+'</td><td class="pz">'+(s.pause+s.auto>=6e4?hm(s.pause+s.auto):'–')+(s.auto>=6e4?'<br><small>davon '+hm(s.auto)+' autom.</small>':'')+'</td><td class="ar">'+hm(s.net)+'</td></tr>'}
+    flush();h+='</tbody></table>';
+  }
+  $('pvh').textContent='Vorschau '+MON[mo-1]+' '+y;
+  $('pvc').innerHTML=h||'<p class="note">In diesem Monat gibt es noch keine abgeschlossenen Schichten.</p>';
+  $('pv').style.display='flex';$('pvx').focus();
+}
+$('prev').addEventListener('click',preview);
+$('pvx').addEventListener('click',()=>{$('pv').style.display='none'});
+$('pvcsv').addEventListener('click',()=>$('csv').click());
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('pv').style.display='none';$('edit').style.display='none'}});
 function showBox(t){const b=$('csvbox');b.hidden=false;b.value=t}
 $('copy').addEventListener('click',async()=>{const t=csv();try{await navigator.clipboard.writeText(t);say('CSV in die Zwischenablage kopiert.','in')}catch(e){showBox(t);$('csvbox').select();say('Bitte den markierten Text kopieren.','')}});
 $('month').addEventListener('change',()=>{LS.set('sz_month',$('month').value);$('csvbox').hidden=true});
