@@ -94,6 +94,7 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 <h2>Meine Arbeitszeit</h2>
 <div class="sums"><div><b id="sday">0:00</b><span>Heute</span></div><div><b id="sweek">0:00</b><span>Diese Woche</span></div><div><b id="smonth">0:00</b><span>Dieser Monat</span></div></div>
 <div class="sums soll"><div><b id="rday">0:00</b><span id="rdayl">Heute noch</span></div><div><b id="rweek">0:00</b><span id="rweekl">Woche noch</span></div><div><b id="rend">–</b><span>Feierabend ca.</span></div></div>
+<p class="note">Pflichtpause nach Arbeitszeitgesetz: Über 6 Stunden Arbeit 30 Minuten, über 9 Stunden 45 Minuten. Wer weniger Pause stempelt, bekommt den Rest automatisch abgezogen.</p>
 <p class="note" id="sollnote">Stunden:Minuten ohne Pausen. Eine laufende Schicht zählt bis jetzt mit.</p>
 
 <h2>Gerade anwesend</h2>
@@ -110,7 +111,7 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 <button class="btn pri" id="csv" type="button">CSV teilen / speichern</button>
 <button class="btn" id="copy" type="button">Kopieren</button>
 </div>
-<p class="note">Spalten: Name; Status; Datum; Uhrzeit; Pause; Arbeitszeit; Nachgetragen. Pause und Arbeitszeit in Stunden stehen in der Zeile „Abwesend“. Öffnet direkt in Excel.</p>
+<p class="note">Spalten: Name; Status; Datum; Uhrzeit; Pause; Pflichtpause abgezogen; Arbeitszeit; Nachgetragen. Die Stunden stehen in der Zeile „Abwesend“. Öffnet direkt in Excel.</p>
 <textarea id="csvbox" readonly hidden aria-label="CSV-Inhalt"></textarea>
 
 <details><summary>Einstellungen</summary>
@@ -154,6 +155,15 @@ const me=()=>$('name').value.trim();
 const sorted=()=>rows.slice().sort((a,b)=>a.ts-b.ts);
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
+// Pflichtpause nach Arbeitszeitgesetz: über 6 h Arbeit 30 min, über 9 h 45 min.
+// Fehlt gestempelte Pause, wird sie abgezogen, aber nie unter die Grenze (6:10 ohne Pause -> 6:00).
+const H=36e5,M=6e4;
+function law(W,stamped){
+  let auto=0;
+  if(W>6*H){const e=Math.min(W-6*H,Math.max(0,30*M-stamped));auto+=e;W-=e}
+  if(W>9*H){const e=Math.min(W-9*H,Math.max(0,45*M-stamped-auto));auto+=e;W-=e}
+  return{net:W,auto};
+}
 // Zustand je Person: out | in | pause, plus Schichten mit Netto-Arbeitszeit
 function analyse(){
   const P={};
@@ -168,12 +178,12 @@ function analyse(){
       if(p.state==='pause'){p.pause+=r.ts-p.pStart;p.state='in';p.since=r.ts}
     }else if(r.typ==='abwesend'){
       if(p.state!=='out'){if(p.state==='pause')p.pause+=r.ts-p.pStart;
-        const s={start:p.start,end:r.ts,pause:p.pause,net:r.ts-p.start-p.pause};p.shifts.push(s);p.end[r.id]=s;p.state='out';p.since=r.ts}
+        const L=law(r.ts-p.start-p.pause,p.pause);const s={start:p.start,end:r.ts,pause:p.pause,auto:L.auto,net:L.net};p.shifts.push(s);p.end[r.id]=s;p.state='out';p.since=r.ts}
     }
   }
   return P;
 }
-function openShift(p,now){if(!p||p.state==='out')return null;let pause=p.pause;if(p.state==='pause')pause+=now-p.pStart;return{start:p.start,end:now,pause,net:now-p.start-pause}}
+function openShift(p,now){if(!p||p.state==='out')return null;let pause=p.pause;if(p.state==='pause')pause+=now-p.pStart;const L=law(now-p.start-pause,pause);return{start:p.start,end:now,pause,auto:L.auto,net:L.net}}
 
 function tick(){const d=new Date();$('clock').textContent=tstr(d)+':'+pad(d.getSeconds());$('date').textContent=d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
 tick();setInterval(tick,1000);
@@ -223,7 +233,7 @@ function render(){
   for(const r of sorted().reverse().slice(0,80)){const d=new Date(r.ts);const ds=dstr(d);
     if(ds!==day){day=ds;h+='<li class="day">'+esc(d.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'long'}))+'</li>'}
     const e=ends[r.id];
-    h+='<li><span class="t">'+tstr(d)+'</span><span class="n">'+esc(r.name)+(r.m?' <span class="m">nachgetragen</span>':'')+(e?'<br><span class="m">'+hm(e.net)+' h gearbeitet'+(e.pause>=6e4?', '+hm(e.pause)+' Pause':'')+'</span>':'')+'</span><span class="s '+(CLS[r.typ]||'')+'">'+(LBL[r.typ]||'')+'</span><button type="button" data-ed="'+esc(r.id)+'" aria-label="Eintrag bearbeiten">Ändern</button></li>'}
+    h+='<li><span class="t">'+tstr(d)+'</span><span class="n">'+esc(r.name)+(r.m?' <span class="m">nachgetragen</span>':'')+(e?'<br><span class="m">'+hm(e.net)+' h gearbeitet'+(e.pause>=6e4?', '+hm(e.pause)+' Pause':'')+(e.auto>=6e4?', '+hm(e.auto)+' Pflichtpause abgezogen':'')+'</span>':'')+'</span><span class="s '+(CLS[r.typ]||'')+'">'+(LBL[r.typ]||'')+'</span><button type="button" data-ed="'+esc(r.id)+'" aria-label="Eintrag bearbeiten">Ändern</button></li>'}
   $('list').innerHTML=h||'<li class="note">Noch keine Stempelzeiten.</li>';
   remind(p,now);
 }
@@ -247,8 +257,11 @@ function soll(p,now,a,w){
   set('rday','rdayl',workday?restDay:0,'Heute noch','Heute über Soll');
   set('rweek','rweekl',restWeek,'Woche noch','Woche über Soll');
   const st=p?p.state:'out';
-  $('rend').textContent=workday&&restDay>0&&st==='in'?tstr(new Date(now+restDay)):'–';
-  $('sollnote').textContent='Soll '+String(full/36e5).replace('.',',')+' h pro Woche'+(skip?' (diese Woche anteilig '+hm(target)+' h, da erst ab '+['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][Math.min(skip,5)]+' gestempelt)':'')+', heute '+(workday?hm(todayTarget)+' h':'frei')+'. Stunden:Minuten ohne Pausen, eine laufende Schicht zählt bis jetzt mit.';
+  let fe='–';
+  if(workday&&restDay>0&&st==='in'){const o=openShift(p,now);const goal=o.net+restDay;let t=now+restDay;
+    for(let i=0;i<120&&openShift(p,t).net<goal;i++)t+=M;fe=tstr(new Date(t))}
+  $('rend').textContent=fe;
+  $('sollnote').textContent='Soll '+String(full/36e5).replace('.',',')+' h pro Woche'+(skip?' (diese Woche anteilig '+hm(target)+' h, da erst ab '+['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][Math.min(skip,5)]+' gestempelt)':'')+', heute '+(workday?hm(todayTarget)+' h':'frei')+'. Stunden:Minuten ohne Pausen, Pflichtpausen sind eingerechnet.';
 }
 
 // Erinnerung
@@ -329,9 +342,9 @@ new MutationObserver(()=>{if($('edit').style.display!=='flex'){$('edel').dataset
 function csv(){
   const k=$('month').value;LS.set('sz_month',k);
   const P=analyse();const ends={};Object.values(P).forEach(p=>Object.assign(ends,p.end));
-  const out=[['Name','Status','Datum','Uhrzeit','Pause','Arbeitszeit','Nachgetragen']];
+  const out=[['Name','Status','Datum','Uhrzeit','Pause','Pflichtpause abgezogen','Arbeitszeit','Nachgetragen']];
   for(const r of sorted()){const d=new Date(r.ts);if(mkey(d)!==k)continue;const e=ends[r.id];
-    out.push([r.name,LBL[r.typ]||r.typ,dstr(d),tstr(d),e?hrs(e.pause):'',e?hrs(e.net):'',r.m?'ja':''])}
+    out.push([r.name,LBL[r.typ]||r.typ,dstr(d),tstr(d),e?hrs(e.pause):'',e?hrs(e.auto):'',e?hrs(e.net):'',r.m?'ja':''])}
   return '\ufeff'+out.map(l=>l.map(v=>/[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v).join(';')).join('\r\n')+'\r\n';
 }
 $('csv').addEventListener('click',async()=>{
