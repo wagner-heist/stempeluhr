@@ -144,6 +144,11 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 <input id="rtime" type="time" value="18:00">
 <p class="note">Die Erinnerung erscheint, sobald du die App öffnest oder sie offen ist. Mitteilungen bei geschlossener App kann eine Web-App ohne eigenen Server nicht schicken. Wer am Vortag vergessen hat auszustempeln, wird beim nächsten Öffnen gefragt.</p>
 <button class="btn" id="notif" type="button">Mitteilungen erlauben</button>
+<h3 style="margin:24px 0 6px;font-size:18px">Sicherung</h3>
+<p class="note">Speichert alle Stempelzeiten und Einstellungen dieses Handys in einer Datei. Die Datei per Mail an dich schicken oder in „Dateien“ ablegen. Auf einem neuen Handy mit „Wiederherstellen“ wieder einlesen. Vorhandene Einträge bleiben dabei erhalten, doppelte werden übersprungen.</p>
+<p class="note" id="lastbk"></p>
+<div class="row"><button class="btn pri" id="bksave" type="button">Sicherung speichern</button><button class="btn" id="bkload" type="button">Wiederherstellen</button></div>
+<input id="bkfile" type="file" accept=".json,application/json" hidden>
 </details>
 </main>
 
@@ -415,6 +420,41 @@ $('prev').addEventListener('click',preview);
 $('pvx').addEventListener('click',()=>{$('pv').style.display='none'});
 $('pvcsv').addEventListener('click',()=>$('csv').click());
 addEventListener('keydown',e=>{if(e.key==='Escape'){$('pv').style.display='none';$('edit').style.display='none'}});
+// Sicherung
+async function shareFile(data,name,type){
+  const file=new File([data],name,{type});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return 'ok'}}
+  catch(e){if(e&&e.name==='AbortError')return 'abort'}
+  try{const u=URL.createObjectURL(file);const l=document.createElement('a');l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return 'ok'}catch(e){return 'fail'}
+}
+function showLastBk(){const t=LS.get('sz_lastbk',0);$('lastbk').textContent=t?'Letzte Sicherung: '+dstr(new Date(t))+', '+tstr(new Date(t))+' Uhr':'Noch keine Sicherung gespeichert.'}
+$('bksave').addEventListener('click',async()=>{
+  const d=new Date();
+  const data=JSON.stringify({app:'stempeluhr',version:1,created:d.toISOString(),name:me(),settings:{soll:LS.get('sz_soll',39),rtime:LS.get('sz_rtime','18:00')},rows},null,1);
+  const r=await shareFile(data,'Stempeluhr_Sicherung_'+(me()||'Handy').replace(/[^\wÄÖÜäöüß-]+/g,'_')+'_'+ymd(d)+'.json','application/json');
+  if(r==='ok'){LS.set('sz_lastbk',d.getTime());showLastBk();say('Sicherung erstellt ('+rows.length+' Einträge).','in')}
+  else if(r==='abort')say('Sicherung abgebrochen.','');else say('Sicherung konnte nicht gespeichert werden.','out');
+});
+$('bkload').addEventListener('click',()=>{$('bkfile').value='';$('bkfile').click()});
+$('bkfile').addEventListener('change',async()=>{
+  const f=$('bkfile').files[0];if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());
+    if(!j||j.app!=='stempeluhr'||!Array.isArray(j.rows))throw 0;
+    const ids=new Set(rows.map(r=>r.id));let n=0;
+    for(const x of j.rows){
+      if(!x||typeof x.id!=='string'||ids.has(x.id)||!(+x.ts>0)||!LBL[x.typ])continue;
+      const r={id:x.id,name:String(x.name||'').slice(0,60),typ:x.typ,ts:+x.ts};if(x.m)r.m=1;
+      rows.push(r);ids.add(r.id);n++;
+    }
+    save();
+    if(!me()&&j.name){$('name').value=String(j.name).slice(0,60);LS.set('sz_name',$('name').value)}
+    if(j.settings){if(isFinite(+j.settings.soll)&&LS.get('sz_soll',null)==null){LS.set('sz_soll',+j.settings.soll);$('soll').value=+j.settings.soll}
+      if(/^\d\d:\d\d$/.test(j.settings.rtime||'')&&LS.get('sz_rtime',null)==null){LS.set('sz_rtime',j.settings.rtime);$('rtime').value=j.settings.rtime}}
+    render();say(n?n+' Einträge wiederhergestellt.':'Keine neuen Einträge in der Sicherung.','in');
+  }catch(e){say('Diese Datei ist keine gültige Stempeluhr-Sicherung.','out')}
+});
+showLastBk();
 function showBox(t){const b=$('csvbox');b.hidden=false;b.value=t}
 $('copy').addEventListener('click',async()=>{const t=csv();try{await navigator.clipboard.writeText(t);say('CSV in die Zwischenablage kopiert.','in')}catch(e){showBox(t);$('csvbox').select();say('Bitte den markierten Text kopieren.','')}});
 $('month').addEventListener('change',()=>{LS.set('sz_month',$('month').value);$('csvbox').hidden=true});
