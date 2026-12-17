@@ -421,7 +421,7 @@ $('month').addEventListener('change',()=>{LS.set('sz_month',$('month').value);$(
 
 function storeOk(){try{localStorage.setItem('sz_t','1');localStorage.removeItem('sz_t');return true}catch(e){return false}}
 {const b=$('banner');b.style.display='block';
- b.textContent=storeOk()?'Die Zeiten werden nur auf diesem Handy gespeichert. Zum Monatsende „CSV teilen“ tippen und per Mail an Sven schicken.':'Achtung: Dieser Browser erlaubt kein Speichern. Die Zeiten gehen beim Schließen verloren.';}
+ b.textContent=storeOk()?'Die Zeiten werden nur auf diesem Handy gespeichert. Zum Monatsende „CSV teilen“ tippen und per Mail an HSM schicken.':'Achtung: Dieser Browser erlaubt kein Speichern. Die Zeiten gehen beim Schließen verloren.';}
 render();
 setInterval(render,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
