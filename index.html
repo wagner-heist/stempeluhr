@@ -145,6 +145,11 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 <input id="rtime" type="time" value="18:00">
 <p class="note">Die Erinnerung erscheint, sobald du die App öffnest oder sie offen ist. Mitteilungen bei geschlossener App kann eine Web-App ohne eigenen Server nicht schicken. Wer am Vortag vergessen hat auszustempeln, wird beim nächsten Öffnen gefragt.</p>
 <button class="btn" id="notif" type="button">Mitteilungen erlauben</button>
+<h3 style="margin:24px 0 6px;font-size:18px">Team-Anwesenheit</h3>
+<p class="note" id="teamstat"></p>
+<label for="teamcode">Einladungslink oder Team-Code einfügen</label>
+<input id="teamcode" autocomplete="off" placeholder="https://…#team=…">
+<div class="row" style="margin-top:10px"><button class="btn pri" id="teamok" type="button">Verbinden</button><button class="btn" id="teamoff" type="button">Trennen</button></div>
 <h3 style="margin:24px 0 6px;font-size:18px">Sicherung</h3>
 <p class="note">Speichert alle Stempelzeiten und Einstellungen dieses Handys in einer Datei. Die Datei per Mail an dich schicken oder in „Dateien“ ablegen. Auf einem neuen Handy mit „Wiederherstellen“ wieder einlesen. Vorhandene Einträge bleiben dabei erhalten, doppelte werden übersprungen.</p>
 <p class="note" id="lastbk"></p>
@@ -323,22 +328,31 @@ $('notif').addEventListener('click',async()=>{
   try{const r=await Notification.requestPermission();say(r==='granted'?'Mitteilungen erlaubt.':'Mitteilungen nicht erlaubt.','')}catch(e){}
 });
 
-// Zentrale Anwesenheitsliste (Google-Skript). Leer = aus, dann zeigt die Liste nur dieses Handy.
-const SYNC_URL='';
+// Zentrale Anwesenheitsliste (Google-Skript). Adresse und Zugangscode stehen NICHT im Code,
+// sondern kommen über den Einladungslink bzw. Team-Code und liegen nur auf dem Handy.
+let SYNC=LS.get('sz_sync',null);
+function parseTeam(t){
+  const m=String(t||'').trim().match(/(?:#team=)?([A-Za-z0-9_-]{20,})$/);if(!m)return null;
+  try{const j=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')));
+    if(/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(j.u)&&typeof j.k==='string'&&j.k.length>=8)return{url:j.u,key:j.k}}catch(e){}
+  return null;
+}
+if(/^#team=/.test(location.hash)){const t=parseTeam(location.hash);if(t){SYNC=t;LS.set('sz_sync',t);LS.set('sz_pushed','')}try{history.replaceState(null,'',location.pathname)}catch(e){}}
+function api(body){return fetch(SYNC.url,{method:'POST',body:JSON.stringify({...body,key:SYNC.key})}).then(r=>r.json()).then(j=>{if(!j||!j.ok)throw new Error(j&&j.error||'fehler');return j})}
 let team=null,teamAt=0,teamErr=false,pushing=false;
 const ST={in:'anwesend',pause:'pause',out:'abwesend'};
 function push(name,p){
-  if(!SYNC_URL||!name||!p||pushing)return;
+  if(!SYNC||!name||!p||pushing)return;
   const st=p.state;const since=p.since;
   const sig=name+'|'+st+'|'+since;if(LS.get('sz_pushed','')===sig)return;
   pushing=true;
-  fetch(SYNC_URL,{method:'POST',body:JSON.stringify({name,status:ST[st],since})})
-    .then(r=>r.json()).then(j=>{if(j&&j.ok){LS.set('sz_pushed',sig);team=j.people;teamAt=Date.now();teamErr=false;pushing=false;render()}else pushing=false})
+  api({action:'set',name,status:ST[st],since})
+    .then(j=>{LS.set('sz_pushed',sig);team=j.people;teamAt=Date.now();teamErr=false;pushing=false;render()})
     .catch(()=>{pushing=false;teamErr=true});
 }
 function pull(){
-  if(!SYNC_URL)return;
-  fetch(SYNC_URL).then(r=>r.json()).then(j=>{if(j&&j.ok){team=j.people;teamAt=Date.now();teamErr=false;render()}}).catch(()=>{teamErr=true;render()});
+  if(!SYNC)return;
+  api({action:'list'}).then(j=>{team=j.people;teamAt=Date.now();teamErr=false;render()}).catch(()=>{teamErr=true;render()});
 }
 function renderTeam(name,p){
   const now=Date.now();const list=team.filter(x=>x.name!==name);
@@ -347,7 +361,7 @@ function renderTeam(name,p){
   $('who').innerHTML=here.length?here.map(x=>{const old=now-x.since>14*36e5;return '<span class="chip"><b style="background:var('+(x.status==='pause'?'--mut':'--go')+')"></b>'+esc(x.name)+' <span class="note">'+(x.status==='pause'?'Pause seit ':'seit ')+(old?esc(dstr(new Date(x.since)))+' ':'')+tstr(new Date(x.since))+(old?' (Ausstempeln vergessen?)':'')+'</span></span>'}).join(''):'<span class="note">Niemand eingestempelt.</span>';
   $('teamnote').textContent=(teamErr?'Keine Verbindung, Stand ':'Alle Kollegen, Stand ')+tstr(new Date(teamAt))+' Uhr.';
 }
-if(SYNC_URL){setInterval(()=>{if(!document.hidden)pull()},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});addEventListener('online',()=>{LS.set('sz_pushed','');render()})}
+{setInterval(()=>{if(SYNC&&!document.hidden)pull()},60000);document.addEventListener('visibilitychange',()=>{if(SYNC&&!document.hidden)pull()});addEventListener('online',()=>{LS.set('sz_pushed','');render()})}
 function stamp(typ){
   const name=me();
   if(!name){say('Bitte zuerst deinen Namen eintragen.','out');$('name').focus();return}
@@ -483,6 +497,11 @@ $('bkfile').addEventListener('change',async()=>{
   }catch(e){say('Diese Datei ist keine gültige Stempeluhr-Sicherung.','out')}
 });
 showLastBk();
+function showTeam(){$('teamstat').textContent=SYNC?'Verbunden: Die Liste „Gerade anwesend“ zeigt alle Kollegen.':'Nicht verbunden: Die Liste „Gerade anwesend“ zeigt nur dieses Handy. Den Einladungslink bekommst du von HSM.';$('teamoff').hidden=!SYNC}
+$('teamok').addEventListener('click',()=>{const t=parseTeam($('teamcode').value);if(!t){say('Dieser Code ist ungültig.','out');return}
+  SYNC=t;LS.set('sz_sync',t);LS.set('sz_pushed','');$('teamcode').value='';showTeam();say('Mit der Team-Anwesenheit verbunden.','in');render();pull()});
+$('teamoff').addEventListener('click',()=>{SYNC=null;team=null;LS.set('sz_sync',null);$('teamnote').textContent='';showTeam();render();say('Verbindung getrennt.','')});
+showTeam();
 function showBox(t){const b=$('csvbox');b.hidden=false;b.value=t}
 $('copy').addEventListener('click',async()=>{const t=csv();try{await navigator.clipboard.writeText(t);say('CSV in die Zwischenablage kopiert.','in')}catch(e){showBox(t);$('csvbox').select();say('Bitte den markierten Text kopieren.','')}});
 $('month').addEventListener('change',()=>{LS.set('sz_month',$('month').value);$('csvbox').hidden=true});
