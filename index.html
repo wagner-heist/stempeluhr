@@ -120,6 +120,7 @@ details{margin-top:28px}summary{font-weight:800;cursor:pointer;min-height:44px;d
 
 <h2>Gerade anwesend</h2>
 <div id="who"><span class="note">Lädt …</span></div>
+<p class="note" id="teamnote"></p>
 
 <h2>Letzte Stempelzeiten</h2>
 <button class="btn" id="add" type="button">+ Stempel nachtragen</button>
@@ -248,8 +249,10 @@ function render(){
   $('state').className=st==='in'?'in':st==='pause'?'ps':'';
   const [a,w,m]=sums(p,now);$('sday').textContent=hm(a);$('sweek').textContent=hm(w);$('smonth').textContent=hm(m);
   soll(p,now,a,w);
+  push(name,p);
+  if(team){renderTeam(name,p);}else{
   const here=names.filter(n=>P[n].state!=='out');
-  $('who').innerHTML=here.length?here.map(n=>'<span class="chip"><b style="background:var('+(P[n].state==='pause'?'--mut':'--go')+')"></b>'+esc(n)+' <span class="note">'+(P[n].state==='pause'?'Pause seit ':'seit ')+tstr(new Date(P[n].since))+'</span></span>').join(''):'<span class="note">Niemand eingestempelt.</span>';
+  $('who').innerHTML=here.length?here.map(n=>'<span class="chip"><b style="background:var('+(P[n].state==='pause'?'--mut':'--go')+')"></b>'+esc(n)+' <span class="note">'+(P[n].state==='pause'?'Pause seit ':'seit ')+tstr(new Date(P[n].since))+'</span></span>').join(''):'<span class="note">Niemand eingestempelt.</span>';}
   // Monate
   const sel=$('month');const keep=sel.value||LS.get('sz_month','');
   const ms=new Set([mkey(new Date())]);rows.forEach(r=>ms.add(mkey(new Date(r.ts))));
@@ -320,6 +323,31 @@ $('notif').addEventListener('click',async()=>{
   try{const r=await Notification.requestPermission();say(r==='granted'?'Mitteilungen erlaubt.':'Mitteilungen nicht erlaubt.','')}catch(e){}
 });
 
+// Zentrale Anwesenheitsliste (Google-Skript). Leer = aus, dann zeigt die Liste nur dieses Handy.
+const SYNC_URL='';
+let team=null,teamAt=0,teamErr=false,pushing=false;
+const ST={in:'anwesend',pause:'pause',out:'abwesend'};
+function push(name,p){
+  if(!SYNC_URL||!name||!p||pushing)return;
+  const st=p.state;const since=p.since;
+  const sig=name+'|'+st+'|'+since;if(LS.get('sz_pushed','')===sig)return;
+  pushing=true;
+  fetch(SYNC_URL,{method:'POST',body:JSON.stringify({name,status:ST[st],since})})
+    .then(r=>r.json()).then(j=>{if(j&&j.ok){LS.set('sz_pushed',sig);team=j.people;teamAt=Date.now();teamErr=false;pushing=false;render()}else pushing=false})
+    .catch(()=>{pushing=false;teamErr=true});
+}
+function pull(){
+  if(!SYNC_URL)return;
+  fetch(SYNC_URL).then(r=>r.json()).then(j=>{if(j&&j.ok){team=j.people;teamAt=Date.now();teamErr=false;render()}}).catch(()=>{teamErr=true;render()});
+}
+function renderTeam(name,p){
+  const now=Date.now();const list=team.filter(x=>x.name!==name);
+  if(name)list.push({name,status:ST[p?p.state:'out'],since:p?p.since:0,updated:now});
+  const here=list.filter(x=>x.status!=='abwesend').sort((a,b)=>a.name.localeCompare(b.name,'de'));
+  $('who').innerHTML=here.length?here.map(x=>{const old=now-x.since>14*36e5;return '<span class="chip"><b style="background:var('+(x.status==='pause'?'--mut':'--go')+')"></b>'+esc(x.name)+' <span class="note">'+(x.status==='pause'?'Pause seit ':'seit ')+(old?esc(dstr(new Date(x.since)))+' ':'')+tstr(new Date(x.since))+(old?' (Ausstempeln vergessen?)':'')+'</span></span>'}).join(''):'<span class="note">Niemand eingestempelt.</span>';
+  $('teamnote').textContent=(teamErr?'Keine Verbindung, Stand ':'Alle Kollegen, Stand ')+tstr(new Date(teamAt))+' Uhr.';
+}
+if(SYNC_URL){setInterval(()=>{if(!document.hidden)pull()},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});addEventListener('online',()=>{LS.set('sz_pushed','');render()})}
 function stamp(typ){
   const name=me();
   if(!name){say('Bitte zuerst deinen Namen eintragen.','out');$('name').focus();return}
@@ -463,6 +491,7 @@ function storeOk(){try{localStorage.setItem('sz_t','1');localStorage.removeItem(
 {const b=$('banner');b.style.display='block';
  b.textContent=storeOk()?'Die Zeiten werden nur auf diesem Handy gespeichert. Zum Monatsende „CSV teilen“ tippen und per Mail an HSM schicken.':'Achtung: Dieser Browser erlaubt kein Speichern. Die Zeiten gehen beim Schließen verloren.';}
 render();
+pull();
 setInterval(render,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
